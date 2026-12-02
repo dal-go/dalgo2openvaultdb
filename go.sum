@@ -120,6 +120,8 @@ github.com/openvaultdb/openvaultdb-go v0.26.3 h1:gshR63f10jQPgIA2Bp4dq0y9cJ+Of0v
 github.com/openvaultdb/openvaultdb-go v0.26.3/go.mod h1:EX5erRzzXtoSnWu+9rzBSqAAnuF+wcITfUa0FJ1HAhI=
 github.com/openvaultdb/openvaultdb-go v0.26.4 h1:unTqOt8348dw0zgbaSWXNOfcfNprioUXvX4qACmbzrg=
 github.com/openvaultdb/openvaultdb-go v0.26.4/go.mod h1:cI17GNwGQuBoYLebLC7r04UtZaSo7MJAcXVj7fourOc=
+github.com/openvaultdb/openvaultdb-go v0.26.5 h1:hCnxEbxlXgUORbCpOWtOe2X7/Xvryi7HuDAp0IXPqUs=
+github.com/openvaultdb/openvaultdb-go v0.26.5/go.mod h1:cI17GNwGQuBoYLebLC7r04UtZaSo7MJAcXVj7fourOc=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
