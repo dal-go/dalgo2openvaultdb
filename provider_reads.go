@@ -133,10 +133,16 @@ func decodeQueryFields(body []byte) (map[string]jsonv1.RawMessage, error) {
 		return nil, fmt.Errorf("query response must be an object")
 	}
 	fields := make(map[string]jsonv1.RawMessage)
-	for d.PeekKind() != '}' {
+	for kind := d.PeekKind(); kind != '}' && kind != ']'; kind = d.PeekKind() {
+		if kind == 0 {
+			// Legacy More saves a converted peek failure before Token runs.
+			// Preserve that precedence rather than treating it as Token EOF.
+			var discard jsonv1.RawMessage
+			return nil, json.UnmarshalDecode(d, &discard, jsonv1.DefaultOptionsV1())
+		}
 		key, err := d.ReadToken()
 		if err != nil {
-			return nil, err
+			return nil, queryReadError(d, err)
 		}
 		name := key.String()
 		if _, exists := fields[name]; exists {
@@ -145,18 +151,29 @@ func decodeQueryFields(body []byte) (map[string]jsonv1.RawMessage, error) {
 		var raw jsonv1.RawMessage
 		value, err := d.ReadValue()
 		if err != nil {
-			return nil, err
+			return nil, queryReadError(d, err)
 		}
 		raw = append(raw, value...)
 		fields[name] = raw
 	}
 	if _, err := d.ReadToken(); err != nil {
-		return nil, err
+		return nil, queryReadError(d, err)
 	}
 	if _, err := d.ReadToken(); err != io.EOF {
 		return nil, fmt.Errorf("extra query response value")
 	}
 	return fields, nil
+}
+
+// Convert the native decoder's saved failure without re-reading or pre-parsing
+// the response. The semantic codec retains the outer stream's byte offset.
+func queryReadError(d *jsontext.Decoder, err error) error {
+	var syntax *jsontext.SyntacticError
+	if errors.As(err, &syntax) && errors.Is(err, io.ErrUnexpectedEOF) {
+		return io.ErrUnexpectedEOF
+	}
+	var discard jsonv1.RawMessage
+	return json.UnmarshalDecode(d, &discard, jsonv1.DefaultOptionsV1())
 }
 
 func queryResponseMetadata(fields map[string]jsonv1.RawMessage, required *requiredProviderReads) (datarights.QueryMetadata, jsonv1.RawMessage, error) {

@@ -14,8 +14,11 @@ import (
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/dalgo/datarights"
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/openvaultdb/openvaultdb-go/pkg/providerreads"
+	"unicode/utf8"
 )
 
 // Frozen V1 boundary oracles from main 21796326. Keep these independent of
@@ -338,4 +341,214 @@ func legacyConvertUpdate(u update.Update) (wireUpdate, error) {
 	}
 	wu.Value = raw
 	return wu, nil
+}
+
+// Frozen V1 caller error path from the same base.
+func legacyNewQueryRecordsReader(body []byte, q dal.StructuredQuery) (dal.RecordsReader, error) {
+	projection, err := queryProjection(q)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := legacyDecodeQueryFields(body)
+	if err != nil {
+		return nil, fmt.Errorf("parse query response: %w", err)
+	}
+	metadata, evidence, err := legacyQueryResponseMetadata(fields, nil)
+	if err != nil {
+		return nil, err
+	}
+	return legacyRecordsReaderFromFields(fields, q, projection, metadata, evidence, false)
+}
+
+// Frozen V1 caller error path from the same base.
+func legacyRecordsReaderFromFields(fields map[string]json.RawMessage, q dal.StructuredQuery, projection []projectedField, metadata datarights.QueryMetadata, evidence json.RawMessage, required bool) (dal.RecordsReader, error) {
+	var records []wireQueryRecord
+	if err := json.Unmarshal(fields["records"], &records); err != nil {
+		return nil, fmt.Errorf("parse query records: %w", err)
+	}
+
+	intoRec := func() dalrecord.Record { return q.IntoRecord() }
+	if q.IntoRecord() == nil {
+		intoRec = nil
+	}
+
+	keysOnly := q.IntoRecord() == nil && len(projection) == 0 && q.IDKind() != reflect.Invalid
+
+	reader := &queryRecordsReader{
+		records:    records,
+		intoRec:    intoRec,
+		idKind:     q.IDKind(),
+		keysOnly:   keysOnly,
+		projection: projection,
+	}
+	if metadata.SourceRights != nil || metadata.UsedSourceIDs != nil || len(evidence) != 0 {
+		return &queryMetadataReader{RecordsReader: reader, metadata: metadata.Clone(), evidence: append(json.RawMessage(nil), evidence...), required: required}, nil
+	}
+	return reader, nil
+}
+
+// Frozen V1 caller error path from the same base.
+func legacyQueryResponseMetadata(fields map[string]json.RawMessage, required *requiredProviderReads) (datarights.QueryMetadata, json.RawMessage, error) {
+	// Keep the existing omitted/known-empty contract and validate null arrays.
+	// Omitted fields must remain omitted, rather than being encoded as null.
+	metadataFields := make(map[string]json.RawMessage)
+	for _, name := range []string{"sourceRights", "usedSourceIds"} {
+		if value, ok := fields[name]; ok {
+			if !utf8.Valid(value) || !validMetadataEscapes(value) || legacyHasDuplicateMetadataKeys(value) {
+				return datarights.QueryMetadata{}, nil, fmt.Errorf("invalid or duplicate metadata field")
+			}
+			metadataFields[name] = value
+		}
+	}
+	raw, _ := json.Marshal(metadataFields)
+	var metadata datarights.QueryMetadata
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return metadata, nil, fmt.Errorf("query metadata: %w", err)
+	}
+	evidence := fields["providerReads"]
+	var envelope *providerreads.Envelope
+	if len(evidence) != 0 {
+		e, err := providerreads.Decode(evidence)
+		if err != nil {
+			return metadata, nil, fmt.Errorf("provider reads: %w", err)
+		}
+		envelope = &e
+	}
+	if required != nil {
+		// Compare the full wire rights, including unknown fields, to admission;
+		// decoding to the narrower DALgo carrier alone could discard information.
+		var responseRights any
+		if err := json.Unmarshal(fields["sourceRights"], &responseRights); err != nil {
+			return metadata, nil, fmt.Errorf("required source rights: %w", err)
+		}
+		// The decoder has produced finite JSON values with valid UTF-8 strings.
+		actual, _ := providerreads.Canonical(responseRights)
+		expected, _ := providerreads.Canonical(required.plan.SourceRights)
+		if !bytes.Equal(actual, expected) {
+			return metadata, nil, fmt.Errorf("response rights preflight mismatch")
+		}
+		m := providerreads.Metadata{SourceRights: required.plan.SourceRights, UsedSourceIDs: metadata.UsedSourceIDs, ProviderReads: envelope}
+		if err := providerreads.ValidateMetadata(m, required.plan, required.used); err != nil {
+			return metadata, nil, fmt.Errorf("provider reads: %w", err)
+		}
+	}
+	return metadata, evidence, nil
+}
+
+// Frozen V1 caller error path from the same base.
+func legacyUnmarshalRecord(body []byte, record dalrecord.Record) error {
+	var wrapper struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &wrapper); err != nil {
+		return fmt.Errorf("parse record response: %w", err)
+	}
+	if err := json.Unmarshal(wrapper.Data, record.Data()); err != nil {
+		return fmt.Errorf("unmarshal record data: %w", err)
+	}
+	return nil
+}
+
+// Compare the entire returned chain, not merely success/failure or Error text.
+func sameCallerError(t *testing.T, got, want error) {
+	t.Helper()
+	for got != nil || want != nil {
+		if got == nil || want == nil || reflect.TypeOf(got) != reflect.TypeOf(want) || got.Error() != want.Error() {
+			t.Fatalf("error changed: got %T:%v want %T:%v", got, got, want, want)
+		}
+		switch old := want.(type) {
+		case *json.SyntaxError:
+			if got.(*json.SyntaxError).Offset != old.Offset {
+				t.Fatalf("syntax offset changed: got %d want %d", got.(*json.SyntaxError).Offset, old.Offset)
+			}
+		case *json.UnmarshalTypeError:
+			if !reflect.DeepEqual(got, old) {
+				t.Fatalf("typed error changed: got %#v want %#v", got, old)
+			}
+		case *json.UnsupportedTypeError:
+			if got.(*json.UnsupportedTypeError).Type != old.Type {
+				t.Fatal("unsupported type changed")
+			}
+		}
+		for _, sentinel := range []error{io.EOF, io.ErrUnexpectedEOF, io.ErrClosedPipe} {
+			if errors.Is(got, sentinel) != errors.Is(want, sentinel) {
+				t.Fatalf("error identity changed for %v", sentinel)
+			}
+		}
+		got, want = errors.Unwrap(got), errors.Unwrap(want)
+	}
+}
+
+func TestJSONCompatibilityCallerErrors(t *testing.T) {
+	query := colFrom("docs").SelectKeysOnly(reflect.String)
+	bodies := []string{``, `{`, `[]`, `null`, `{"records":[}`, `{"records":`, `{"records":[]`, `{"records":[]]`,
+		`{"records":[],}`, `{"records":[]}{}`, `{"x":"`, `{"x":tru`, `{"x":1e`, `{"x":}`, `{"records":[],"unknown":1}`,
+		`{"records":[],"records":[}`, `{"records":[],"sourceRights":[}`, `{"records":[{},],"sourceRights":null}`,
+		`{"records":[{"data":{"bad":]}}],"sourceRights":[]}`, `{"records":1}`, `{"records":[{"key":2}]}`,
+		`{"records":[{"key":"docs/1","data":{}}],"sourceRights":null}`, `{"records":[{"key":"docs/1"}],"usedSourceIds":null}`,
+	}
+	doc := `{"records":[{"key":"docs/1","data":{"text":"é😀","n":1.25}}],"unknown":true}`
+	for i := 0; i <= len(doc); i++ {
+		bodies = append(bodies, doc[:i])
+	}
+	for _, depth := range []int{9998, 10000} {
+		bodies = append(bodies, `{"records":`+strings.Repeat(`[`, depth)+`0`+strings.Repeat(`]`, depth)+`}`)
+	}
+	for i, body := range bodies {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			oldReader, oldErr := legacyNewQueryRecordsReader([]byte(body), query)
+			newReader, newErr := newQueryRecordsReader([]byte(body), query)
+			sameCallerError(t, newErr, oldErr)
+			if oldReader != nil {
+				_ = oldReader.Close()
+			}
+			if newReader != nil {
+				_ = newReader.Close()
+			}
+		})
+	}
+	// GET's concrete wrapped semantic/syntax errors, including case and trailing input.
+	for i, body := range []string{`{`, `{"data":`, `{"data":1}`, `{"DATA":{"n":1e1000}}`, `{"data":{}} {}`, `{"data":{"n":"bad"}}`} {
+		t.Run(fmt.Sprintf("get%d", i), func(t *testing.T) {
+			a, b := struct{ N int }{}, struct{ N int }{}
+			old := dalrecord.NewRecordWithData(dalrecord.NewKeyWithID("docs", "1"), &a)
+			old.SetError(nil)
+			got := dalrecord.NewRecordWithData(dalrecord.NewKeyWithID("docs", "1"), &b)
+			got.SetError(nil)
+			sameCallerError(t, unmarshalRecord([]byte(body), got), legacyUnmarshalRecord([]byte(body), old))
+		})
+	}
+	for _, value := range []any{make(chan int), json.RawMessage(`{"bad":`)} {
+		u := update.ByFieldName("bad", value)
+		_, want := legacyConvertUpdate(u)
+		_, got := marshalUpdates([]update.Update{u}, nil)
+		sameCallerError(t, got, want)
+	}
+	ops := []txOp{{Op: "set", Key: "docs/1", Data: json.RawMessage(`{"bad":`)}}
+	_, err := json.Marshal(ops)
+	want := fmt.Errorf("marshal batch ops: %w", err)
+	tx := readwriteTx{ops: ops, opts: &txOptions{}}
+	sameCallerError(t, tx.commit(context.Background()), want)
+}
+
+func TestJSONCompatibilityQueryReaderErrors(t *testing.T) {
+	for i, data := range []string{`[]`, `{"Count":"bad"}`, `{"Count":1e1000}`, `{"Count":null}`, `{"COUNT":1.5}`} {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			var oldValue struct{ Count int }
+			want := json.Unmarshal([]byte(data), &oldValue)
+			if want != nil {
+				want = fmt.Errorf("unmarshal query record data: %w", want)
+			}
+			q := colFrom("docs").SelectIntoRecord(func() dalrecord.Record {
+				return dalrecord.NewRecordWithData(dalrecord.NewKeyWithID("docs", "1"), &struct{ Count int }{})
+			})
+			reader, err := newQueryRecordsReader([]byte(`{"records":[{"key":"docs/1","data":`+data+`}]}`), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = reader.Close() }()
+			_, got := reader.Next()
+			sameCallerError(t, got, want)
+		})
+	}
 }
