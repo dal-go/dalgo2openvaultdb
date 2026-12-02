@@ -3,7 +3,8 @@ package dalgo2openvaultdb
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"github.com/dal-go/dalgo/dal"
 	"io"
@@ -181,12 +182,12 @@ func (c *httpClient) postQuery(ctx context.Context, payload []byte) ([]byte, err
 // SetError(nil) must already have been called on the record before Data() is called.
 func unmarshalRecord(body []byte, record dalrecord.Record) error {
 	var wrapper struct {
-		Data json.RawMessage `json:"data"`
+		Data jsonv1.RawMessage `json:"data"`
 	}
-	if err := json.Unmarshal(body, &wrapper); err != nil {
+	if err := json.Unmarshal(body, &wrapper, jsonv1.DefaultOptionsV1()); err != nil {
 		return fmt.Errorf("parse record response: %w", err)
 	}
-	if err := json.Unmarshal(wrapper.Data, record.Data()); err != nil {
+	if err := json.Unmarshal(wrapper.Data, record.Data(), jsonv1.DefaultOptionsV1()); err != nil {
 		return fmt.Errorf("unmarshal record data: %w", err)
 	}
 	return nil

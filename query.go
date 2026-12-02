@@ -1,7 +1,8 @@
 package dalgo2openvaultdb
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"reflect"
 	"strings"
@@ -244,7 +245,7 @@ func expressionToFieldName(expr dal.Expression) (string, error) {
 
 // marshalWireQuery serialises wireQuery to JSON.
 func marshalWireQuery(wq wireQuery) ([]byte, error) {
-	b, err := json.Marshal(wq)
+	b, err := json.Marshal(wq, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return nil, fmt.Errorf("marshal query: %w", err)
 	}
@@ -253,8 +254,8 @@ func marshalWireQuery(wq wireQuery) ([]byte, error) {
 
 // wireQueryRecord is a single record in the query response.
 type wireQueryRecord struct {
-	Key  string          `json:"key"`
-	Data json.RawMessage `json:"data"`
+	Key  string            `json:"key"`
+	Data jsonv1.RawMessage `json:"data"`
 }
 
 // queryRecordsReader implements dal.RecordsReader over a slice of wireQueryRecord.
@@ -293,7 +294,7 @@ func (r *queryRecordsReader) Next() (dalrecord.Record, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := json.Unmarshal(projected, &data); err != nil {
+			if err := json.Unmarshal(projected, &data, jsonv1.DefaultOptionsV1()); err != nil {
 				return nil, fmt.Errorf("unmarshal projected query record data: %w", err)
 			}
 		}
@@ -315,7 +316,7 @@ func (r *queryRecordsReader) Next() (dalrecord.Record, error) {
 					return nil, err
 				}
 			}
-			if err := json.Unmarshal(data, rec.Data()); err != nil {
+			if err := json.Unmarshal(data, rec.Data(), jsonv1.DefaultOptionsV1()); err != nil {
 				return nil, fmt.Errorf("unmarshal query record data: %w", err)
 			}
 		}
@@ -323,12 +324,12 @@ func (r *queryRecordsReader) Next() (dalrecord.Record, error) {
 	return rec, nil
 }
 
-func projectJSONData(data json.RawMessage, projection []projectedField) (json.RawMessage, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+func projectJSONData(data jsonv1.RawMessage, projection []projectedField) (jsonv1.RawMessage, error) {
+	var fields map[string]jsonv1.RawMessage
+	if err := json.Unmarshal(data, &fields, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, fmt.Errorf("unmarshal query record data for projection: %w", err)
 	}
-	trimmed := make(map[string]json.RawMessage, len(projection))
+	trimmed := make(map[string]jsonv1.RawMessage, len(projection))
 	for _, field := range projection {
 		if value, ok := fields[field.source]; ok {
 			trimmed[field.output] = value
@@ -336,7 +337,7 @@ func projectJSONData(data json.RawMessage, projection []projectedField) (json.Ra
 	}
 	// Values came from a successful JSON decode, so each RawMessage is valid
 	// JSON and encoding this object cannot fail.
-	encoded, _ := json.Marshal(trimmed)
+	encoded, _ := json.Marshal(trimmed, jsonv1.DefaultOptionsV1())
 	return encoded, nil
 }
 
@@ -429,9 +430,9 @@ func newQueryRecordsReader(body []byte, q dal.StructuredQuery) (dal.RecordsReade
 	return recordsReaderFromFields(fields, q, projection, metadata, evidence, false)
 }
 
-func recordsReaderFromFields(fields map[string]json.RawMessage, q dal.StructuredQuery, projection []projectedField, metadata datarights.QueryMetadata, evidence json.RawMessage, required bool) (dal.RecordsReader, error) {
+func recordsReaderFromFields(fields map[string]jsonv1.RawMessage, q dal.StructuredQuery, projection []projectedField, metadata datarights.QueryMetadata, evidence jsonv1.RawMessage, required bool) (dal.RecordsReader, error) {
 	var records []wireQueryRecord
-	if err := json.Unmarshal(fields["records"], &records); err != nil {
+	if err := json.Unmarshal(fields["records"], &records, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, fmt.Errorf("parse query records: %w", err)
 	}
 
@@ -450,7 +451,7 @@ func recordsReaderFromFields(fields map[string]json.RawMessage, q dal.Structured
 		projection: projection,
 	}
 	if metadata.SourceRights != nil || metadata.UsedSourceIDs != nil || len(evidence) != 0 {
-		return &queryMetadataReader{RecordsReader: reader, metadata: metadata.Clone(), evidence: append(json.RawMessage(nil), evidence...), required: required}, nil
+		return &queryMetadataReader{RecordsReader: reader, metadata: metadata.Clone(), evidence: append(jsonv1.RawMessage(nil), evidence...), required: required}, nil
 	}
 	return reader, nil
 }

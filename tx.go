@@ -3,7 +3,8 @@ package dalgo2openvaultdb
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"reflect"
 
@@ -15,10 +16,10 @@ import (
 
 // txOp is an operation buffered in a readwrite transaction.
 type txOp struct {
-	Op      string          `json:"op"`
-	Key     string          `json:"key"`
-	Data    json.RawMessage `json:"data,omitempty"`
-	Updates json.RawMessage `json:"updates,omitempty"`
+	Op      string            `json:"op"`
+	Key     string            `json:"key"`
+	Data    jsonv1.RawMessage `json:"data,omitempty"`
+	Updates jsonv1.RawMessage `json:"updates,omitempty"`
 }
 
 // txOptions is a mutable options bag for a transaction.
@@ -47,7 +48,7 @@ type readwriteTx struct {
 
 type bufferedRecord struct {
 	opType string // "set", "insert", "delete"
-	data   json.RawMessage
+	data   jsonv1.RawMessage
 }
 
 var _ dal.ReadwriteTransaction = (*readwriteTx)(nil)
@@ -67,7 +68,7 @@ func (tx *readwriteTx) Get(ctx context.Context, record dalrecord.Record) error {
 			return err
 		case "set", "insert":
 			record.SetError(nil)
-			if err := json.Unmarshal(buf.data, record.Data()); err != nil {
+			if err := json.Unmarshal(buf.data, record.Data(), jsonv1.DefaultOptionsV1()); err != nil {
 				return fmt.Errorf("unmarshal buffered record: %w", err)
 			}
 			return nil
@@ -116,7 +117,7 @@ func (tx *readwriteTx) ExecuteQueryToRecordsetReader(_ context.Context, _ dal.Qu
 
 func (tx *readwriteTx) Set(ctx context.Context, record dalrecord.Record) error {
 	record.SetError(nil)
-	data, err := json.Marshal(record.Data())
+	data, err := json.Marshal(record.Data(), jsonv1.DefaultOptionsV1())
 	if err != nil {
 		record.SetError(err)
 		return fmt.Errorf("marshal record data: %w", err)
@@ -169,7 +170,7 @@ func (tx *readwriteTx) Insert(ctx context.Context, record dalrecord.Record, opts
 
 func (tx *readwriteTx) bufferInsert(record dalrecord.Record) error {
 	record.SetError(nil)
-	data, err := json.Marshal(record.Data())
+	data, err := json.Marshal(record.Data(), jsonv1.DefaultOptionsV1())
 	if err != nil {
 		record.SetError(err)
 		return fmt.Errorf("marshal record data: %w", err)
@@ -233,14 +234,14 @@ func (tx *readwriteTx) commit(ctx context.Context) error {
 		return nil
 	}
 
-	opsJSON, err := json.Marshal(tx.ops)
+	opsJSON, err := json.Marshal(tx.ops, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return fmt.Errorf("marshal batch ops: %w", err)
 	}
 
 	var buf bytes.Buffer
 	buf.WriteString(`{"message":`)
-	msgJSON, _ := json.Marshal(tx.opts.message)
+	msgJSON, _ := json.Marshal(tx.opts.message, jsonv1.DefaultOptionsV1())
 	buf.Write(msgJSON)
 	buf.WriteString(`,"ops":`)
 	buf.Write(opsJSON)

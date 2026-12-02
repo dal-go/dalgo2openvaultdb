@@ -1,7 +1,8 @@
 package dalgo2openvaultdb
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
@@ -12,12 +13,12 @@ import (
 // OpenVaultDB. Only one of FieldName/FieldPath is set; exactly one of
 // Value/Delete/ServerTimestamp/Transform is set.
 type wireUpdate struct {
-	FieldName       string          `json:"fieldName,omitempty"`
-	FieldPath       []string        `json:"fieldPath,omitempty"`
-	Value           json.RawMessage `json:"value,omitempty"`
-	Delete          bool            `json:"delete,omitempty"`
-	ServerTimestamp bool            `json:"serverTimestamp,omitempty"`
-	Transform       string          `json:"transform,omitempty"`
+	FieldName       string            `json:"fieldName,omitempty"`
+	FieldPath       []string          `json:"fieldPath,omitempty"`
+	Value           jsonv1.RawMessage `json:"value,omitempty"`
+	Delete          bool              `json:"delete,omitempty"`
+	ServerTimestamp bool              `json:"serverTimestamp,omitempty"`
+	Transform       string            `json:"transform,omitempty"`
 }
 
 // marshalUpdates converts []update.Update to a JSON byte slice suitable for
@@ -36,7 +37,7 @@ func marshalUpdates(updates []update.Update, preconditions []dal.Precondition) (
 		}
 		wire = append(wire, wu)
 	}
-	return json.Marshal(wire)
+	return json.Marshal(wire, jsonv1.DefaultOptionsV1())
 }
 
 func convertUpdate(u update.Update) (wireUpdate, error) {
@@ -65,7 +66,7 @@ func convertUpdate(u update.Update) (wireUpdate, error) {
 	if t, ok := dal.IsTransform(v); ok {
 		if t.Name() == "increment" {
 			wu.Transform = "increment"
-			raw, err := json.Marshal(t.Value())
+			raw, err := json.Marshal(t.Value(), jsonv1.DefaultOptionsV1())
 			if err != nil {
 				return wireUpdate{}, fmt.Errorf("marshal increment value: %w", err)
 			}
@@ -76,7 +77,7 @@ func convertUpdate(u update.Update) (wireUpdate, error) {
 	}
 
 	// Plain value.
-	raw, err := json.Marshal(v)
+	raw, err := json.Marshal(v, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return wireUpdate{}, fmt.Errorf("marshal update value for field %q: %w", wu.FieldName, err)
 	}
