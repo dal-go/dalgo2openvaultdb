@@ -1,13 +1,13 @@
 module github.com/dal-go/dalgo2openvaultdb
 
-go 1.26.1
+go 1.27.0
 
 toolchain go1.27.4
 
 require (
 	github.com/dal-go/dalgo v0.104.1
 	github.com/dal-go/record v0.1.5
-	github.com/openvaultdb/openvaultdb-go v0.26.3
+	github.com/openvaultdb/openvaultdb-go v0.26.4
 )
 
 require (

@@ -1,7 +1,8 @@
 package dalgo2openvaultdb
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,7 +31,7 @@ func mapHTTPError(resp *http.Response, key *dalrecord.Key) error {
 	body, _ := io.ReadAll(resp.Body)
 
 	var ae apiError
-	if err := json.Unmarshal(body, &ae); err != nil || ae.Error.Code == "" {
+	if err := json.Unmarshal(body, &ae, jsonv1.DefaultOptionsV1()); err != nil || ae.Error.Code == "" {
 		ae.Error.Code = "unknown"
 		ae.Error.Message = string(body)
 	}

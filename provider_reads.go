@@ -3,7 +3,9 @@ package dalgo2openvaultdb
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -34,7 +36,7 @@ func RequireProviderReads(ctx context.Context, plan providerreads.Plan, usedSour
 		return nil, fmt.Errorf("freeze provider plan: %w", err)
 	}
 	var frozen providerreads.Plan
-	if err := json.Unmarshal(raw, &frozen); err != nil {
+	if err := json.Unmarshal(raw, &frozen, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, fmt.Errorf("freeze provider plan: %w", err)
 	}
 	if frozen.Execution.Mode != "proxy" || !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(frozen.Execution.ID) || len(frozen.SourceRights) == 0 {
@@ -92,7 +94,7 @@ func ReadProviderReads(reader dal.Reader) (providerreads.Envelope, bool) {
 type queryMetadataReader struct {
 	dal.RecordsReader
 	metadata datarights.QueryMetadata
-	evidence json.RawMessage
+	evidence jsonv1.RawMessage
 	required bool
 }
 
@@ -124,41 +126,60 @@ func (r *queryMetadataReader) ProviderReads() (providerreads.Envelope, bool) {
 }
 
 // decodeQueryFields does not parse records until the metadata gate has passed.
-func decodeQueryFields(body []byte) (map[string]json.RawMessage, error) {
-	d := json.NewDecoder(bytes.NewReader(body))
-	token, err := d.Token()
-	if err != nil || token != json.Delim('{') {
+func decodeQueryFields(body []byte) (map[string]jsonv1.RawMessage, error) {
+	d := jsontext.NewDecoder(bytes.NewReader(body), jsonv1.DefaultOptionsV1())
+	token, err := d.ReadToken()
+	if err != nil || token.Kind() != '{' {
 		return nil, fmt.Errorf("query response must be an object")
 	}
-	fields := make(map[string]json.RawMessage)
-	for d.More() {
-		key, err := d.Token()
-		if err != nil {
-			return nil, err
+	fields := make(map[string]jsonv1.RawMessage)
+	for kind := d.PeekKind(); kind != '}' && kind != ']'; kind = d.PeekKind() {
+		if kind == 0 {
+			// Legacy More saves a converted peek failure before Token runs.
+			// Preserve that precedence rather than treating it as Token EOF.
+			var discard jsonv1.RawMessage
+			return nil, json.UnmarshalDecode(d, &discard, jsonv1.DefaultOptionsV1())
 		}
-		name := key.(string)
+		key, err := d.ReadToken()
+		if err != nil {
+			return nil, queryReadError(d, err)
+		}
+		name := key.String()
 		if _, exists := fields[name]; exists {
 			return nil, fmt.Errorf("duplicate query response field")
 		}
-		var raw json.RawMessage
-		if err := d.Decode(&raw); err != nil {
-			return nil, err
+		var raw jsonv1.RawMessage
+		value, err := d.ReadValue()
+		if err != nil {
+			return nil, queryReadError(d, err)
 		}
+		raw = append(raw, value...)
 		fields[name] = raw
 	}
-	if _, err := d.Token(); err != nil {
-		return nil, err
+	if _, err := d.ReadToken(); err != nil {
+		return nil, queryReadError(d, err)
 	}
-	if _, err := d.Token(); err != io.EOF {
+	if _, err := d.ReadToken(); err != io.EOF {
 		return nil, fmt.Errorf("extra query response value")
 	}
 	return fields, nil
 }
 
-func queryResponseMetadata(fields map[string]json.RawMessage, required *requiredProviderReads) (datarights.QueryMetadata, json.RawMessage, error) {
+// Convert the native decoder's saved failure without re-reading or pre-parsing
+// the response. The semantic codec retains the outer stream's byte offset.
+func queryReadError(d *jsontext.Decoder, err error) error {
+	var syntax *jsontext.SyntacticError
+	if errors.As(err, &syntax) && errors.Is(err, io.ErrUnexpectedEOF) {
+		return io.ErrUnexpectedEOF
+	}
+	var discard jsonv1.RawMessage
+	return json.UnmarshalDecode(d, &discard, jsonv1.DefaultOptionsV1())
+}
+
+func queryResponseMetadata(fields map[string]jsonv1.RawMessage, required *requiredProviderReads) (datarights.QueryMetadata, jsonv1.RawMessage, error) {
 	// Keep the existing omitted/known-empty contract and validate null arrays.
 	// Omitted fields must remain omitted, rather than being encoded as null.
-	metadataFields := make(map[string]json.RawMessage)
+	metadataFields := make(map[string]jsonv1.RawMessage)
 	for _, name := range []string{"sourceRights", "usedSourceIds"} {
 		if value, ok := fields[name]; ok {
 			if !utf8.Valid(value) || !validMetadataEscapes(value) || hasDuplicateMetadataKeys(value) {
@@ -167,9 +188,9 @@ func queryResponseMetadata(fields map[string]json.RawMessage, required *required
 			metadataFields[name] = value
 		}
 	}
-	raw, _ := json.Marshal(metadataFields)
+	raw, _ := json.Marshal(metadataFields, jsonv1.DefaultOptionsV1())
 	var metadata datarights.QueryMetadata
-	if err := json.Unmarshal(raw, &metadata); err != nil {
+	if err := json.Unmarshal(raw, &metadata, jsonv1.DefaultOptionsV1()); err != nil {
 		return metadata, nil, fmt.Errorf("query metadata: %w", err)
 	}
 	evidence := fields["providerReads"]
@@ -185,7 +206,7 @@ func queryResponseMetadata(fields map[string]json.RawMessage, required *required
 		// Compare the full wire rights, including unknown fields, to admission;
 		// decoding to the narrower DALgo carrier alone could discard information.
 		var responseRights any
-		if err := json.Unmarshal(fields["sourceRights"], &responseRights); err != nil {
+		if err := json.Unmarshal(fields["sourceRights"], &responseRights, jsonv1.DefaultOptionsV1()); err != nil {
 			return metadata, nil, fmt.Errorf("required source rights: %w", err)
 		}
 		// The decoder has produced finite JSON values with valid UTF-8 strings.
@@ -235,16 +256,16 @@ func validMetadataEscapes(raw []byte) bool {
 // Values are valid JSON RawMessages. Track object keys without decoding rows
 // or interpreting terms; duplicate metadata must never be normalized away.
 func hasDuplicateMetadataKeys(raw []byte) bool {
-	d := json.NewDecoder(bytes.NewReader(raw))
+	d := jsontext.NewDecoder(bytes.NewReader(raw), jsonv1.DefaultOptionsV1())
 	var visit func() bool
 	visit = func() bool {
-		token, _ := d.Token()
-		switch token {
-		case json.Delim('{'):
+		token, _ := d.ReadToken()
+		switch token.Kind() {
+		case '{':
 			seen := map[string]bool{}
-			for d.More() {
-				key, _ := d.Token()
-				name := key.(string)
+			for d.PeekKind() != '}' {
+				key, _ := d.ReadToken()
+				name := key.String()
 				if seen[name] {
 					return true
 				}
@@ -253,14 +274,14 @@ func hasDuplicateMetadataKeys(raw []byte) bool {
 					return true
 				}
 			}
-			_, _ = d.Token()
-		case json.Delim('['):
-			for d.More() {
+			_, _ = d.ReadToken()
+		case '[':
+			for d.PeekKind() != ']' {
 				if visit() {
 					return true
 				}
 			}
-			_, _ = d.Token()
+			_, _ = d.ReadToken()
 		}
 		return false
 	}

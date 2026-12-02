@@ -3,7 +3,9 @@ package dalgo2openvaultdb
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -194,15 +196,15 @@ func (db *guardedDB) post(ctx context.Context, doc []byte) (int, []byte, error) 
 // present reports whether the body carried a decision at all; a non-object
 // "error" carries none.
 func decodeDenial(body []byte) (result az.Result, present bool, err error) {
-	var envelope map[string]json.RawMessage
-	_ = json.Unmarshal(body, &envelope) // post already proved body is an object
+	var envelope map[string]jsonv1.RawMessage
+	_ = json.Unmarshal(body, &envelope, jsonv1.DefaultOptionsV1()) // post already proved body is an object
 	authData := envelope["authorization"]
 	if detail := envelope["error"]; len(detail) != 0 {
 		if len(authData) != 0 {
 			return az.Result{}, true, errors.New("ambiguous authorization response")
 		}
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(detail, &fields)
+		var fields map[string]jsonv1.RawMessage
+		_ = json.Unmarshal(detail, &fields, jsonv1.DefaultOptionsV1())
 		authData = fields["authorization"]
 	}
 	if len(authData) == 0 {
@@ -218,14 +220,14 @@ func decodeDenial(body []byte) (result az.Result, present bool, err error) {
 // guardedRecords requires every key to be <collection>/<escaped valid ID>.
 func guardedRecords(body []byte, collection string) (dal.RecordsReader, error) {
 	var payload struct {
-		Records json.RawMessage `json:"records"`
+		Records jsonv1.RawMessage `json:"records"`
 	}
-	_ = json.Unmarshal(body, &payload) // post already proved body is an object
+	_ = json.Unmarshal(body, &payload, jsonv1.DefaultOptionsV1()) // post already proved body is an object
 	var rows []struct {
 		Key  string         `json:"key"`
 		Data map[string]any `json:"data"`
 	}
-	if len(payload.Records) == 0 || string(payload.Records) == "null" || json.Unmarshal(payload.Records, &rows) != nil {
+	if len(payload.Records) == 0 || string(payload.Records) == "null" || json.Unmarshal(payload.Records, &rows, jsonv1.DefaultOptionsV1()) != nil {
 		return nil, errors.New("invalid OpenVaultDB query result")
 	}
 	prefix := collection + "/"
@@ -260,39 +262,38 @@ func (*guardedReader) Cursor() (string, error) { return "", dal.ErrNotSupported 
 // validateStrictObject rejects duplicate keys at every depth and anything but
 // one JSON object.
 func validateStrictObject(data []byte) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
+	d := jsontext.NewDecoder(bytes.NewReader(data), jsonv1.DefaultOptionsV1())
 	if err := scanStrictJSON(d); err != nil {
 		return err
 	}
-	if _, err := d.Token(); err != io.EOF {
+	if _, err := d.ReadToken(); err != io.EOF {
 		return errors.New("expected one JSON value")
 	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(data, &object); err != nil || object == nil {
+	var object map[string]jsonv1.RawMessage
+	if err := json.Unmarshal(data, &object, jsonv1.DefaultOptionsV1()); err != nil || object == nil {
 		return errors.New("expected JSON object")
 	}
 	return nil
 }
 
-func scanStrictJSON(d *json.Decoder) error {
-	token, err := d.Token()
+func scanStrictJSON(d *jsontext.Decoder) error {
+	token, err := d.ReadToken()
 	if err != nil {
 		return err
 	}
-	delim, ok := token.(json.Delim)
-	if !ok {
+	delim := token.Kind()
+	if delim != '{' && delim != '[' {
 		return nil
 	}
 	if delim == '{' {
 		keys := map[string]bool{}
-		for d.More() {
+		for d.PeekKind() != '}' {
 			// Inside an object the decoder only yields string keys.
-			keyToken, err := d.Token()
+			keyToken, err := d.ReadToken()
 			if err != nil {
 				return err
 			}
-			key := keyToken.(string)
+			key := keyToken.String()
 			if keys[key] {
 				return errors.New("duplicate JSON object key")
 			}
@@ -302,13 +303,13 @@ func scanStrictJSON(d *json.Decoder) error {
 			}
 		}
 	} else {
-		// d.Token never yields a closing delimiter here, so this is '['.
-		for d.More() {
+		// ReadToken never yields a closing delimiter here, so this is '['.
+		for d.PeekKind() != ']' {
 			if err := scanStrictJSON(d); err != nil {
 				return err
 			}
 		}
 	}
-	_, err = d.Token()
+	_, err = d.ReadToken()
 	return err
 }
