@@ -5,8 +5,8 @@ go 1.27.0
 toolchain go1.27.4
 
 require (
-	github.com/dal-go/dalgo v0.104.1
-	github.com/dal-go/record v0.1.5
+	github.com/dal-go/dalgo v0.105.0
+	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/openvaultdb/openvaultdb-go v0.26.5
 )
 
@@ -18,8 +18,8 @@ require (
 	cloud.google.com/go/firestore v1.24.0 // indirect
 	cloud.google.com/go/longrunning v1.2.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.30.0 // indirect
-	github.com/bits-and-blooms/bitset v1.24.6 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.32.1 // indirect
+	github.com/bits-and-blooms/bitset v1.29.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dal-go/dalgo2firestore v0.10.3 // indirect
 	github.com/dal-go/dalgo2http v0.4.0 // indirect
