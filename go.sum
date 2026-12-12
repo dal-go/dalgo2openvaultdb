@@ -24,8 +24,8 @@ github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 h1:aBangftG7EVZoUb69Os
 github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2/go.mod h1:qwXFYgsP6T7XnJtbKlf1HP8AjxZZyzxMmc+Lq5GjlU4=
 github.com/cockroachdb/cockroach-go/v2 v2.2.0 h1:/5znzg5n373N/3ESjHF5SMLxiW4RKB05Ql//KWfeTFs=
 github.com/cockroachdb/cockroach-go/v2 v2.2.0/go.mod h1:u3MiKYGupPPjkn3ozknpMUpxPaNLTFWAya419/zv6eI=
-github.com/dal-go/dalgo v0.105.2 h1:SvmRzJBQnHnFwySAFUOyZwc7sQNay5YiQTw5X4VN1Sk=
-github.com/dal-go/dalgo v0.105.2/go.mod h1:2AqUWxJ1DLGxTPLk6tMGHu+RFf2bfJ5NaA3amJMgqS0=
+github.com/dal-go/dalgo v0.105.3 h1:VCT5FEGSApN20im7z7nueFXCD6/z4Ip627wzAhtt4SE=
+github.com/dal-go/dalgo v0.105.3/go.mod h1:Lc+JKU7mvKagKBp5VvPZYcTBVbMYZcQarHK27OsLFI0=
 github.com/dal-go/dalgo2firestore v0.10.3 h1:AQSFCh0T+mao61lg2flJYqgbU/lpWIQ6bUYr89Drf04=
 github.com/dal-go/dalgo2firestore v0.10.3/go.mod h1:qWHAAOz9AVKdseFVQaaaoIUtzZFxFnQnzMUqaPTavTA=
 github.com/dal-go/dalgo2http v0.4.0 h1:vtkwd8x88kP4XLEZCt7kTFa5xJfQojJWJRKBHGEBg0k=
@@ -140,8 +140,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/strongo/random v0.0.3 h1:R4XNjyBvlqL5Mln0meQO9d/Wy1SSN8CpCJ8sKSkIifw=
 github.com/strongo/random v0.0.3/go.mod h1:V/TldevwaA3XYhJApc5kQUmpAVUZhoEcsdl5m1+emx4=
-github.com/strongo/validation v0.0.19 h1:oUGIS2OAlHnl7cR8U5xJVZWYy8NYcfegTVy1dTGx50Y=
-github.com/strongo/validation v0.0.19/go.mod h1:lyS4a8AddH+6xB7omJN6Ycx/oetqTkQD7vJvDQ71+EI=
+github.com/strongo/validation v0.0.20 h1:s/jbWWW5XPhkNGJBSl8yeE8FLUFkSAT4ONYLrSBoA1k=
+github.com/strongo/validation v0.0.20/go.mod h1:V5ZKjdtC1tDqodONj5MhqF9kBLxi88hAhS6RlSMNkU4=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.70.0 h1:oECp5f+hN7nkwjU/8BxQ/q23bGPb8FIrD839owX222E=
